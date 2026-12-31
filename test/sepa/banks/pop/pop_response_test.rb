@@ -33,6 +33,11 @@ class PopResponseTest < ActiveSupport::TestCase
     refute file_list_response(signer: nil).valid?
   end
 
+  test 'response signed with a customer certificate is not valid' do
+    refute file_list_response(signer: @issued).valid?
+    refute certificate_response(signer: @issued).valid?
+  end
+
   test 'changed file response is not valid' do
     response = file_list_response { |xml| xml.sub('<bxd:SenderId>12345678', '<bxd:SenderId>87654321') }
 

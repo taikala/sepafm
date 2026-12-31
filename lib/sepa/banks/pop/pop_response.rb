@@ -54,7 +54,7 @@ module Sepa
       return false if certificate_command? && !issued_certificate_is_trusted?
       return true if unsigned_certificate_response?
 
-      valid_and_issued_by_pop?(certificate)
+      valid_and_issued_by_pop?(certificate) && !customer_certificate?(certificate)
     end
 
     private
@@ -100,6 +100,15 @@ module Sepa
 
         now = Time.now
         certificate.not_before <= now + CLOCK_DIFFERENCE && certificate.not_after > now
+      end
+
+      # The same root certificate issues POP Pankki's own and its customers' certificates, and a
+      # customer must not be able to sign responses. POP Pankki doesn't document the name of its own
+      # certificate, but a customer's CN is always the customer id, which has only digits.
+      def customer_certificate?(certificate)
+        names = certificate.subject.to_a.select { |type, _| type == 'CN' }.map { |_, value| value }
+
+        names.empty? || names.any? { |name| name.match?(/\A\d+\z/) }
       end
 
       def soap_body(document = doc)
