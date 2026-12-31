@@ -43,6 +43,12 @@ module Sepa
       find_correct_build.to_xml
     end
 
+    # The SOAPAction header the bank requires. Banks that need a specific one override this.
+    #
+    # @return [String] the SOAPAction
+    # @return [nil] if Savon's default is used
+    def soap_action; end
+
     private
 
       # Extends the class with proper module depending on bank

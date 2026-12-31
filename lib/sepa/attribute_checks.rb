@@ -29,6 +29,12 @@ module Sepa
           :get_service_certificates,
           :renew_certificate
         ].flatten
+      when :pop
+        [
+          STANDARD_COMMANDS,
+          :get_certificate,
+          :renew_certificate,
+        ].flatten
       when :samlink
         [
           STANDARD_COMMANDS - [:get_user_info],
@@ -112,6 +118,7 @@ module Sepa
       exclude_banks = [
         :danske,
         :op,
+        :pop,
         :samlink,
       ]
 
@@ -189,7 +196,7 @@ module Sepa
 
     # Checks that {Client#status} is included in {Client::STATUSES}.
     def check_status
-      return if bank == :samlink && command != :download_file_list
+      return if [:pop, :samlink].include?(bank) && command != :download_file_list
       return unless [:download_file_list, :download_file].include? command
       return if status && Client::STATUSES.include?(status)
 

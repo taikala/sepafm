@@ -21,7 +21,7 @@ class ClientTest < ActiveSupport::TestCase
   end
 
   test "correct banks are supported" do
-    assert_equal [:danske, :nordea, :op, :samlink].sort, Sepa::Client::BANKS.sort
+    assert_equal [:danske, :nordea, :op, :pop, :samlink].sort, Sepa::Client::BANKS.sort
   end
 
   test "correct allowed commands for nordea" do
@@ -56,6 +56,12 @@ class ClientTest < ActiveSupport::TestCase
     ].flatten
 
     assert_same_items commands, c.allowed_commands
+  end
+
+  test "correct allowed commands for pop" do
+    c = Sepa::Client.new(bank: :pop)
+
+    assert_same_items STANDARD_COMMANDS + [:get_certificate, :renew_certificate], c.allowed_commands
   end
 
   test "correct allowed commands for samlink" do

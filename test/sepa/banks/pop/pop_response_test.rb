@@ -1,0 +1,158 @@
+require 'test_helper'
+
+# There are no real responses from POP Pankki yet, so these are built from its schemas and signed
+# with a throwaway root certificate.
+class PopResponseTest < ActiveSupport::TestCase
+  KEYS = Hash.new { |keys, name| keys[name] = OpenSSL::PKey::RSA.new(2048) }
+
+  setup do
+    @root   = issue('POP CA')
+    @bank   = issue('POP Bank', @root)
+    @issued = issue('12345678', @root)
+  end
+
+  test 'root certificates are the ones for each environment' do
+    production = Sepa::PopResponse.new(command: :download_file_list, environment: :production)
+    test       = Sepa::PopResponse.new(command: :download_file_list, environment: :test)
+
+    assert_equal '/C=FI/O=POP Pankkikeskus/CN=POP CA v1', production.send(:root_certificate).subject.to_s
+    assert_equal '/C=FI/O=POP Pankkikeskus/CN=POP Test CA v1', test.send(:root_certificate).subject.to_s
+  end
+
+  test 'file list is read from a signed response' do
+    response = file_list_response
+
+    assert response.valid?, response.errors.full_messages.join(', ')
+    assert_equal '00', response.response_code
+    assert_equal 'OK', response.response_text
+    assert_equal %w(REF1), response.file_references
+  end
+
+  test 'file response from an untrusted signer or without a signature is not valid' do
+    refute file_list_response(signer: issue('Other', issue('Other CA'))).valid?
+    refute file_list_response(signer: nil).valid?
+  end
+
+  test 'changed file response is not valid' do
+    response = file_list_response { |xml| xml.sub('<bxd:SenderId>12345678', '<bxd:SenderId>87654321') }
+
+    refute response.valid?
+  end
+
+  test 'issued certificate is returned whether it is sent as PEM or DER' do
+    [@issued.to_pem, @issued.to_der].each do |content|
+      response = certificate_response(content: content)
+
+      assert response.valid?, response.errors.full_messages.join(', ')
+      assert_equal @issued.to_pem, response.own_signing_certificate
+    end
+  end
+
+  test 'signed certificate response is valid and is checked' do
+    assert certificate_response(signer: @bank).valid?
+    refute certificate_response(signer: issue('Other', issue('Other CA'))).valid?
+    refute certificate_response(signer: @bank) { |xml| xml.sub('<cer:SenderId>12345678', '<cer:SenderId>8') }.valid?
+  end
+
+  test 'certificate not issued by POP or missing is not valid' do
+    refute certificate_response(content: issue('12345678', issue('Other CA')).to_pem).valid?
+    refute certificate_response(content: nil).valid?
+  end
+
+  test 'empty response code in the header is not taken as ok' do
+    response = certificate_response(header_code: '', code: '07', content: nil)
+
+    assert_equal '07', response.response_code
+    refute response.valid?
+
+    empty = Sepa::PopResponse.new(command: :renew_certificate, environment: :production,
+                                  response: certificate_soap('', nil))
+    assert_nil empty.response_code
+    refute empty.valid?
+  end
+
+  test 'soap fault has no response code and keeps the error' do
+    fault    = "<env:Envelope xmlns:env='#{ENVELOPE}'><env:Body><env:Fault><faultcode>env:Client</faultcode>" \
+               '<faultstring>Internal Error</faultstring></env:Fault></env:Body></env:Envelope>'
+    response = Sepa::PopResponse.new(command: :download_file_list, environment: :production, error: fault)
+
+    assert_nil response.response_code
+    assert_nil response.content
+    assert_equal fault, response.error
+    refute response.valid?
+  end
+
+  private
+
+    def issue(name, issuer = nil)
+      certificate            = OpenSSL::X509::Certificate.new
+      certificate.version    = 2
+      certificate.serial     = SecureRandom.random_number(2**64)
+      certificate.subject    = OpenSSL::X509::Name.parse("/C=FI/CN=#{name}")
+      certificate.issuer     = issuer ? issuer.subject : certificate.subject
+      certificate.public_key = KEYS[name].public_key
+      certificate.not_before = Time.now - 60
+      certificate.not_after  = Time.now + 3600
+      certificate.sign(KEYS[certificate.issuer.to_a.last[1]], OpenSSL::Digest.new('SHA256'))
+    end
+
+    def response(command, soap)
+      root     = @root
+      response = Sepa::PopResponse.new(command: command, environment: :production, response: soap)
+      response.define_singleton_method(:root_certificate) { root }
+      response
+    end
+
+    def file_list_response(signer: @bank)
+      ar = "<ApplicationResponse xmlns='#{XML_DATA}'><FileDescriptors><FileDescriptor>" \
+           '<FileReference>REF1</FileReference></FileDescriptor></FileDescriptors></ApplicationResponse>'
+
+      soap = envelope(<<-XML, signer)
+        <cor:downloadFileListout xmlns:cor="http://bxd.fi/CorporateFileService" xmlns:bxd="#{BXD}">
+          <bxd:ResponseHeader><bxd:SenderId>12345678</bxd:SenderId><bxd:ResponseCode>00</bxd:ResponseCode><bxd:ResponseText>OK</bxd:ResponseText></bxd:ResponseHeader>
+          <bxd:ApplicationResponse>#{encode(ar)}</bxd:ApplicationResponse>
+        </cor:downloadFileListout>
+      XML
+
+      response(:download_file_list, block_given? ? yield(soap) : soap)
+    end
+
+    def certificate_response(content: @issued.to_pem, signer: nil, header_code: '00', code: '00')
+      certificates = "<Certificates><Certificate><Name>12345678</Name><Certificate>#{encode(content)}</Certificate>" \
+                     '<CertificateFormat>X509v3</CertificateFormat></Certificate></Certificates>' if content
+      ar           = "<CertApplicationResponse xmlns='#{POP_XML_DATA}'><CustomerId>12345678</CustomerId>" \
+                     "<Timestamp>2026-12-31T10:00:00Z</Timestamp><ResponseCode>#{code}</ResponseCode>" \
+                     "<ResponseText>text</ResponseText>#{certificates}</CertApplicationResponse>"
+      assert_valid_against_schema 'pop/CertApplicationResponse.xsd', Nokogiri::XML(ar)
+
+      soap = certificate_soap(header_code, ar, signer)
+      response(:renew_certificate, block_given? ? yield(soap) : soap)
+    end
+
+    def certificate_soap(header_code, application_response, signer = nil)
+      envelope(<<-XML, signer)
+        <cer:getCertificateout xmlns:cer="#{POP_PKI}">
+          <cer:ResponseHeader><cer:SenderId>12345678</cer:SenderId><cer:ResponseCode>#{header_code}</cer:ResponseCode></cer:ResponseHeader>
+          <cer:ApplicationResponse>#{encode(application_response.to_s)}</cer:ApplicationResponse>
+        </cer:getCertificateout>
+      XML
+    end
+
+    def envelope(body, signer)
+      soap = "<env:Envelope xmlns:env='#{ENVELOPE}'><env:Header/>" \
+             "<env:Body xmlns:wsu='#{OASIS_UTILITY}' wsu:Id='body'>#{body}</env:Body></env:Envelope>"
+      return soap unless signer
+
+      digest = calculate_digest(Nokogiri::XML(soap).at('//e:Body', e: ENVELOPE), digest_method: :sha256)
+      info   = "<ds:SignedInfo xmlns:ds='#{DSIG}'>" \
+               "<ds:CanonicalizationMethod Algorithm='http://www.w3.org/2001/10/xml-exc-c14n#'/>" \
+               "<ds:SignatureMethod Algorithm='http://www.w3.org/2001/04/xmldsig-more#rsa-sha256'/>" \
+               "<ds:Reference URI='#body'><ds:DigestMethod Algorithm='http://www.w3.org/2001/04/xmlenc#sha256'/>" \
+               "<ds:DigestValue>#{digest}</ds:DigestValue></ds:Reference></ds:SignedInfo>"
+      value  = KEYS[signer.subject.to_a.last[1]].sign('SHA256', canonicalize_exclusively(Nokogiri::XML(info).root))
+
+      soap.sub('<env:Header/>', <<-XML.strip)
+        <env:Header><wsse:Security xmlns:wsse="#{OASIS_SECEXT}"><wsse:BinarySecurityToken>#{encode(signer.to_der)}</wsse:BinarySecurityToken><ds:Signature xmlns:ds="#{DSIG}">#{info}<ds:SignatureValue>#{encode(value)}</ds:SignatureValue></ds:Signature></wsse:Security></env:Header>
+      XML
+    end
+end

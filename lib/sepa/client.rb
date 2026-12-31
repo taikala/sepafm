@@ -187,6 +187,7 @@ module Sepa
       danske
       nordea
       op
+      pop
       samlink
     ).freeze
 
@@ -352,7 +353,7 @@ module Sepa
       end
 
       def soap_command
-        if @command == :renew_certificate && [:nordea, :op, :samlink].include?(@bank)
+        if @command == :renew_certificate && [:nordea, :op, :pop, :samlink].include?(@bank)
           :get_certificate
         else
           @command
@@ -364,9 +365,13 @@ module Sepa
       end
 
       def savon_locals
-        @soap = SoapBuilder.new(create_hash).to_xml
+        builder = SoapBuilder.new(create_hash)
+        @soap   = builder.to_xml
 
-        { xml: @soap }.merge(savon_options[:locals] || {})
+        locals               = { xml: @soap }
+        locals[:soap_action] = builder.soap_action if builder.soap_action
+
+        locals.merge(savon_options[:locals] || {})
       end
   end
 end
