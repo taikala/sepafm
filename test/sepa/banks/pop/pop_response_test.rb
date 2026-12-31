@@ -59,12 +59,59 @@ class PopResponseTest < ActiveSupport::TestCase
     refute certificate_response(content: nil).valid?
   end
 
+  test 'certificate for another key than the one in the request is not valid' do
+    refute certificate_response(content: issue('87654321', @root).to_pem).valid?
+    refute certificate_response(csr: nil).valid?
+  end
+
+  test 'client passes the request to the response' do
+    client   = Sepa::Client.new(pop_renew_certificate_params.merge(signing_csr: csr('12345678')))
+    response = client.send(:initialize_response, nil, certificate_response.to_s)
+    root     = @root
+    response.define_singleton_method(:root_certificate) { root }
+
+    assert response.valid?, response.errors.full_messages.join(', ')
+  end
+
+  test 'application response added to the soap header is not used' do
+    fake     = "<bxd:ApplicationResponse xmlns:bxd='#{BXD}'>#{encode('<fake/>')}</bxd:ApplicationResponse>"
+    response = file_list_response { |xml| xml.sub('<env:Header>', "<env:Header>#{fake}") }
+
+    assert response.valid?, response.errors.full_messages.join(', ')
+    assert_equal %w(REF1), response.file_references
+  end
+
+  test 'body that the signature does not refer to is not valid' do
+    original = file_list_response.to_s
+    body     = original[%r{<env:Body.*</env:Body>}m]
+    fake     = body.sub('<bxd:SenderId>12345678', '<bxd:SenderId>87654321')
+    other_id = fake.sub("wsu:Id='body'", "wsu:Id='fake'")
+    digest   = calculate_digest(Nokogiri::XML(original.sub(body, fake)).at('//e:Body', e: ENVELOPE),
+                                digest_method: :sha256)
+    unsigned = "<ds:Reference xmlns:ds='#{DSIG}' URI='#body'><ds:DigestMethod " \
+               "Algorithm='http://www.w3.org/2001/04/xmlenc#sha256'/><ds:DigestValue>#{digest}</ds:DigestValue></ds:Reference>"
+
+    # The soap schema allows only elements from other namespaces in the header
+    moved    = "<x:moved xmlns:x='urn:x'>#{body}</x:moved>"
+
+    {
+      'signed body moved to the header'                 => [other_id, moved],
+      'signed body moved to the header, same id'        => [fake, moved],
+      'digest of the fake body outside the signed part' => [fake, unsigned],
+    }.each do |name, (new_body, extra)|
+      # Added last in the header, after the real signature
+      soap = original.sub(body, new_body).sub('</env:Header>', "#{extra}</env:Header>")
+
+      refute response(:download_file_list, soap).valid?, name
+    end
+  end
+
   test 'issued certificate must be valid now, but a small clock difference is allowed' do
     now = Time.now
 
-    refute certificate_response(content: issue('1', @root, from: now - 7200, to: now - 3600).to_pem).valid?
-    refute certificate_response(content: issue('1', @root, from: now + 3600, to: now + 7200).to_pem).valid?
-    assert certificate_response(content: issue('1', @root, from: now + 120, to: now + 7200).to_pem).valid?
+    refute certificate_response(content: issue('12345678', @root, from: now - 7200, to: now - 3600).to_pem).valid?
+    refute certificate_response(content: issue('12345678', @root, from: now + 3600, to: now + 7200).to_pem).valid?
+    assert certificate_response(content: issue('12345678', @root, from: now + 120, to: now + 7200).to_pem).valid?
   end
 
   test 'signer of the response must be valid now, but a small clock difference is allowed' do
@@ -134,9 +181,16 @@ class PopResponseTest < ActiveSupport::TestCase
       certificate.sign(KEYS[certificate.issuer.to_a.last[1]], OpenSSL::Digest.new('SHA256'))
     end
 
-    def response(command, soap)
+    def csr(name)
+      request            = OpenSSL::X509::Request.new
+      request.subject    = OpenSSL::X509::Name.parse("/CN=#{name}")
+      request.public_key = KEYS[name].public_key
+      request.sign(KEYS[name], OpenSSL::Digest.new('SHA256')).to_pem
+    end
+
+    def response(command, soap, csr: nil)
       root     = @root
-      response = Sepa::PopResponse.new(command: command, environment: :production, response: soap)
+      response = Sepa::PopResponse.new(command: command, environment: :production, response: soap, signing_csr: csr)
       response.define_singleton_method(:root_certificate) { root }
       response
     end
@@ -156,7 +210,7 @@ class PopResponseTest < ActiveSupport::TestCase
       response(:download_file_list, block_given? ? yield(soap) : soap)
     end
 
-    def certificate_response(content: @issued.to_pem, signer: nil, header_code: '00', code: '00')
+    def certificate_response(content: @issued.to_pem, signer: nil, header_code: '00', code: '00', csr: csr('12345678'))
       certificates = "<Certificates><Certificate><Name>12345678</Name><Certificate>#{encode(content)}</Certificate>" \
                      '<CertificateFormat>X509v3</CertificateFormat></Certificate></Certificates>' if content
       ar           = "<CertApplicationResponse xmlns='#{POP_XML_DATA}'><CustomerId>12345678</CustomerId>" \
@@ -165,7 +219,7 @@ class PopResponseTest < ActiveSupport::TestCase
       assert_valid_against_schema 'pop/CertApplicationResponse.xsd', Nokogiri::XML(ar)
 
       soap = certificate_soap(header_code, ar, signer)
-      response(:renew_certificate, block_given? ? yield(soap) : soap)
+      response(:renew_certificate, block_given? ? yield(soap) : soap, csr: csr)
     end
 
     def certificate_soap(header_code, application_response, signer = nil)

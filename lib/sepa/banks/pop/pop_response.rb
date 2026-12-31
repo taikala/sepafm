@@ -38,8 +38,15 @@ module Sepa
       x509_certificate(decode(node.content)).to_s if node
     end
 
-    # In certificate responses the issued certificate must always come from POP Pankki. The soap's
-    # own certificate is checked whenever the soap is signed.
+    # The digests cover the body only if the signature refers to it, so that is checked as well
+    #
+    # @see Response#hashes_match?
+    def hashes_match?(options = {})
+      body_is_signed? && super
+    end
+
+    # In certificate responses the issued certificate must always come from POP Pankki and be for
+    # the key in the request. The soap's own certificate is checked whenever the soap is signed.
     #
     # @return [true] if certificate is trusted
     # @return [false] if certificate fails to verify
@@ -76,7 +83,16 @@ module Sepa
       end
 
       def issued_certificate_is_trusted?
-        own_signing_certificate.present? && valid_and_issued_by_pop?(x509_certificate(own_signing_certificate))
+        return false if own_signing_certificate.blank?
+
+        issued = x509_certificate(own_signing_certificate)
+        valid_and_issued_by_pop?(issued) && matches_request?(issued)
+      end
+
+      def matches_request?(certificate)
+        return false if @signing_csr.blank?
+
+        OpenSSL::X509::Request.new(@signing_csr).public_key.to_der == certificate.public_key.to_der
       end
 
       def valid_and_issued_by_pop?(certificate)
@@ -84,6 +100,34 @@ module Sepa
 
         now = Time.now
         certificate.not_before <= now + CLOCK_DIFFERENCE && certificate.not_after > now
+      end
+
+      def soap_body(document = doc)
+        document.at_xpath('/env:Envelope/env:Body', env: ENVELOPE)
+      end
+
+      # Content outside the signed body must not be used
+      #
+      # @see Response#extract_application_response
+      def extract_application_response(namespace)
+        node = soap_body&.at('xmlns|ApplicationResponse', xmlns: namespace)
+        decode(node.content) if node
+      end
+
+      # Checks that the verified signature refers to the body the content is read from. No other
+      # element can have the same id, and there can't be references outside the signed part.
+      def body_is_signed?
+        document    = doc
+        signed_info = document.at('xmlns|SignedInfo', xmlns: DSIG)
+        id          = soap_body(document)&.attribute_with_ns('Id', OASIS_UTILITY)&.value
+        return false if signed_info.nil? || id.blank?
+
+        references = signed_info.css('xmlns|Reference', xmlns: DSIG)
+
+        references.any? { |reference| reference['URI'] == "##{id}" } &&
+          references.size == document.css('xmlns|Reference', xmlns: DSIG).size &&
+          document.xpath('//*[@wsu:Id]', wsu: OASIS_UTILITY)
+                  .one? { |node| node.attribute_with_ns('Id', OASIS_UTILITY).value == id }
       end
 
       # POP Pankki doesn't promise that certificate responses are signed
@@ -100,7 +144,7 @@ module Sepa
       end
 
       def header_value(name)
-        node = doc.at("xmlns|#{name}", xmlns: soap_namespace)
+        node = soap_body&.at("xmlns|#{name}", xmlns: soap_namespace)
         node.content.strip.presence if node
       end
 

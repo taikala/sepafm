@@ -344,6 +344,7 @@ module Sepa
           environment: environment,
           error:       error,
           response:    response,
+          signing_csr: signing_csr,
         }
         if encryption_private_key && !encryption_private_key.empty?
           options[:encryption_private_key] = rsa_key(encryption_private_key)
