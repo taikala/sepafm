@@ -31,7 +31,7 @@ module Sepa
         ].flatten
       when :pop
         [
-          STANDARD_COMMANDS,
+          STANDARD_COMMANDS - [:get_user_info],
           :get_certificate,
           :renew_certificate,
         ].flatten

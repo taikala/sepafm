@@ -2,19 +2,23 @@ module Sepa
   # Handles POP Pankki specific response logic. Mainly certificate specific stuff.
   class PopResponse < Response
     CERTIFICATE_COMMANDS = %i(get_certificate renew_certificate).freeze
+    OK_CODES             = %w(00 24).freeze
 
-    # The code in the soap header can be empty, in which case the one in the application response is
-    # used. An empty code must not be treated as "00".
+    # How many seconds POP Pankki's clock can be ahead of ours. A new certificate that is rejected
+    # is lost, so a small difference must not matter.
+    CLOCK_DIFFERENCE = 300
+
+    # Both the soap header and the application response have a response code. A failure in either
+    # one is returned before a success. The code can be empty, which must not be treated as "00".
     #
     # @see Response#response_code
     def response_code
-      code = header_value('ResponseCode') || application_response_value('ResponseCode')
-      code && code.rjust(2, '0')
+      response_status.first
     end
 
     # @see Response#response_text
     def response_text
-      header_value('ResponseText') || application_response_value('ResponseText')
+      response_status.last
     end
 
     # @see Response#application_response
@@ -48,6 +52,17 @@ module Sepa
 
     private
 
+      # @return [Array] response code and the text that belongs to it
+      def response_status
+        statuses = [
+          [header_value('ResponseCode'), header_value('ResponseText')],
+          [application_response_value('ResponseCode'), application_response_value('ResponseText')],
+        ]
+        statuses = statuses.select(&:first).map { |code, text| [code.rjust(2, '0'), text] }
+
+        statuses.find { |code, _| !OK_CODES.include?(code) } || statuses.first || []
+      end
+
       def certificate_command?
         CERTIFICATE_COMMANDS.include?(command)
       end
@@ -61,9 +76,13 @@ module Sepa
       end
 
       def issued_certificate_is_trusted?
-        issued = own_signing_certificate
+        return false if own_signing_certificate.blank?
 
-        issued.present? && verify_certificate_against_root_certificate(x509_certificate(issued), root_certificate)
+        issued = x509_certificate(own_signing_certificate)
+        now    = Time.now
+
+        issued.not_before <= now + CLOCK_DIFFERENCE && issued.not_after > now &&
+          verify_certificate_against_root_certificate(issued, root_certificate)
       end
 
       # POP Pankki doesn't promise that certificate responses are signed

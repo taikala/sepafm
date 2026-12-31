@@ -59,6 +59,29 @@ class PopResponseTest < ActiveSupport::TestCase
     refute certificate_response(content: nil).valid?
   end
 
+  test 'issued certificate must be valid now, but a small clock difference is allowed' do
+    now = Time.now
+
+    refute certificate_response(content: issue('1', @root, from: now - 7200, to: now - 3600).to_pem).valid?
+    refute certificate_response(content: issue('1', @root, from: now + 3600, to: now + 7200).to_pem).valid?
+    assert certificate_response(content: issue('1', @root, from: now + 120, to: now + 7200).to_pem).valid?
+  end
+
+  test 'failure in either the header or the application response is not hidden by the other' do
+    [%w(00 07), %w(07 00)].each do |header_code, code|
+      response = certificate_response(header_code: header_code, code: code)
+
+      assert_equal '07', response.response_code
+      refute response.valid?
+    end
+
+    assert_equal 'text', certificate_response(header_code: '00', code: '07').response_text
+
+    response = file_list_response(code: '07')
+    assert_equal %w(07 Failed), [response.response_code, response.response_text]
+    refute response.valid?
+  end
+
   test 'empty response code in the header is not taken as ok' do
     response = certificate_response(header_code: '', code: '07', content: nil)
 
@@ -84,15 +107,15 @@ class PopResponseTest < ActiveSupport::TestCase
 
   private
 
-    def issue(name, issuer = nil)
+    def issue(name, issuer = nil, from: Time.now - 60, to: Time.now + 3600)
       certificate            = OpenSSL::X509::Certificate.new
       certificate.version    = 2
       certificate.serial     = SecureRandom.random_number(2**64)
       certificate.subject    = OpenSSL::X509::Name.parse("/C=FI/CN=#{name}")
       certificate.issuer     = issuer ? issuer.subject : certificate.subject
       certificate.public_key = KEYS[name].public_key
-      certificate.not_before = Time.now - 60
-      certificate.not_after  = Time.now + 3600
+      certificate.not_before = from
+      certificate.not_after  = to
       certificate.sign(KEYS[certificate.issuer.to_a.last[1]], OpenSSL::Digest.new('SHA256'))
     end
 
@@ -103,8 +126,9 @@ class PopResponseTest < ActiveSupport::TestCase
       response
     end
 
-    def file_list_response(signer: @bank)
-      ar = "<ApplicationResponse xmlns='#{XML_DATA}'><FileDescriptors><FileDescriptor>" \
+    def file_list_response(signer: @bank, code: '00')
+      ar = "<ApplicationResponse xmlns='#{XML_DATA}'><ResponseCode>#{code}</ResponseCode>" \
+           "<ResponseText>#{code == '00' ? 'OK' : 'Failed'}</ResponseText><FileDescriptors><FileDescriptor>" \
            '<FileReference>REF1</FileReference></FileDescriptor></FileDescriptors></ApplicationResponse>'
 
       soap = envelope(<<-XML, signer)

@@ -61,7 +61,7 @@ class ClientTest < ActiveSupport::TestCase
   test "correct allowed commands for pop" do
     c = Sepa::Client.new(bank: :pop)
 
-    assert_same_items STANDARD_COMMANDS + [:get_certificate, :renew_certificate], c.allowed_commands
+    assert_same_items STANDARD_COMMANDS - [:get_user_info] + [:get_certificate, :renew_certificate], c.allowed_commands
   end
 
   test "correct allowed commands for samlink" do
