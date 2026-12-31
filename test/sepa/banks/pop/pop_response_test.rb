@@ -67,6 +67,21 @@ class PopResponseTest < ActiveSupport::TestCase
     assert certificate_response(content: issue('1', @root, from: now + 120, to: now + 7200).to_pem).valid?
   end
 
+  test 'signer of the response must be valid now, but a small clock difference is allowed' do
+    now     = Time.now
+    expired = issue('POP Bank', @root, from: now - 7200, to: now - 3600)
+    future  = issue('POP Bank', @root, from: now + 3600, to: now + 7200)
+    ahead   = issue('POP Bank', @root, from: now + 120, to: now + 7200)
+
+    [expired, future].each do |signer|
+      refute file_list_response(signer: signer).valid?
+      refute certificate_response(signer: signer).valid?
+    end
+
+    assert file_list_response(signer: ahead).valid?
+    assert certificate_response(signer: ahead).valid?
+  end
+
   test 'failure in either the header or the application response is not hidden by the other' do
     [%w(00 07), %w(07 00)].each do |header_code, code|
       response = certificate_response(header_code: header_code, code: code)

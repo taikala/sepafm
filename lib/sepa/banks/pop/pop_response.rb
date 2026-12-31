@@ -47,7 +47,7 @@ module Sepa
       return false if certificate_command? && !issued_certificate_is_trusted?
       return true if unsigned_certificate_response?
 
-      verify_certificate_against_root_certificate(certificate, root_certificate)
+      valid_and_issued_by_pop?(certificate)
     end
 
     private
@@ -76,13 +76,14 @@ module Sepa
       end
 
       def issued_certificate_is_trusted?
-        return false if own_signing_certificate.blank?
+        own_signing_certificate.present? && valid_and_issued_by_pop?(x509_certificate(own_signing_certificate))
+      end
 
-        issued = x509_certificate(own_signing_certificate)
-        now    = Time.now
+      def valid_and_issued_by_pop?(certificate)
+        return false unless verify_certificate_against_root_certificate(certificate, root_certificate)
 
-        issued.not_before <= now + CLOCK_DIFFERENCE && issued.not_after > now &&
-          verify_certificate_against_root_certificate(issued, root_certificate)
+        now = Time.now
+        certificate.not_before <= now + CLOCK_DIFFERENCE && certificate.not_after > now
       end
 
       # POP Pankki doesn't promise that certificate responses are signed
