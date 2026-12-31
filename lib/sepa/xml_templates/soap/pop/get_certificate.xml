@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<env:Envelope xmlns:env="http://schemas.xmlsoap.org/soap/envelope/"
+              xmlns:wsu="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd"
+              xmlns:cer="http://schemas.ck.fi/xml/ns/services/CKCertificateService-v1.0">
+  <env:Header/>
+  <env:Body xmlns:wsu="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd">
+    <cer:getCertificatein xmlns:cer="http://schemas.ck.fi/xml/ns/services/CKCertificateService-v1.0">
+      <cer:RequestHeader>
+        <cer:SenderId/>
+        <cer:RequestId/>
+        <cer:Timestamp/>
+      </cer:RequestHeader>
+      <cer:ApplicationRequest/>
+    </cer:getCertificatein>
+  </env:Body>
+</env:Envelope>

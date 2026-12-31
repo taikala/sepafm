@@ -668,3 +668,24 @@ Sn4Uz7Zjk3UrBIbMYEv0u2mcCypwsb0nGE5/gzDPjGE9cxWW+rXARIs+sNQVClnh
     target_id:               '11111111A1',
   }
 end
+
+def pop_generic_params
+  samlink_generic_params.except(:content, :target_id).merge(
+    bank: :pop,
+    command: :download_file_list,
+    customer_id: '12345678',
+    file_type: '0250',
+    status: 'NEW',
+  )
+end
+
+def pop_get_certificate_params
+  samlink_get_certificate_params.merge(bank: :pop, customer_id: '12345678', pin: '1234567812345670')
+end
+
+def pop_renew_certificate_params
+  pop_generic_params.except(:file_reference, :file_type, :status).merge(
+    command: :renew_certificate,
+    signing_csr: samlink_get_certificate_params[:signing_csr],
+  )
+end

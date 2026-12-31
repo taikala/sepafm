@@ -49,6 +49,7 @@ module Sepa
       @encryption_private_key = hash[:encryption_private_key]
       @environment            = hash[:environment]
       @error                  = hash[:error]
+      @signing_csr            = hash[:signing_csr]
       @soap                   = hash[:response]
     end
 

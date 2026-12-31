@@ -1,0 +1,136 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<definitions name="CKCertificateService-v1.wsdl" 
+        targetNamespace="http://schemas.ck.fi/xml/ns/services/CKCertificateService-v1"
+        xmlns="http://schemas.xmlsoap.org/wsdl/"
+        xmlns:tns="http://schemas.ck.fi/xml/ns/services/CKCertificateService-v1"
+        xmlns:v1_0="http://schemas.ck.fi/xml/ns/services/CKCertificateService-v1.0"
+        xmlns:bxd="http://bxd.fi/xmldata/"
+        xmlns:ds="http://www.w3.org/2000/09/xmldsig#"
+        xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/"
+        xmlns:soapenc="http://schemas.xmlsoap.org/soap/encoding/"
+        xmlns:wsdl="http://schemas.xmlsoap.org/wsdl/"
+        xmlns:wsdlsoap="http://schemas.xmlsoap.org/wsdl/soap/"
+    >
+
+    <types>
+    
+        <schema
+                targetNamespace="http://bxd.fi/xmldata/"
+                xmlns="http://www.w3.org/2001/XMLSchema"
+                xmlns:ds="http://www.w3.org/2000/09/xmldsig#"
+                xmlns:bxd="http://bxd.fi/xmldata/"
+                elementFormDefault="unqualified" attributeFormDefault="unqualified">
+            <!-- 
+            <import namespace="http://www.w3.org/2000/09/xmldsig#" schemaLocation="http://www.w3.org/TR/2002/REC-xmldsig-core-20020212/xmldsig-core-schema.xsd"/>
+            -->
+            <!--<import namespace="http://www.w3.org/2000/09/xmldsig#" schemaLocation="xmldsig-core-schema.xsd"/>-->
+        <complexType name="Certificate">
+            <sequence>
+                <element name="Name" type="string" nillable="false">
+                    <annotation>
+                        <documentation>Tells about purpose of usage. Can be common name or other name</documentation>
+                    </annotation>
+                </element>
+                <element name="Certificate" type="base64Binary" nillable="false"/>
+                <element name="CertificateFormat" type="string" default="X509v3"/>
+            </sequence>
+        </complexType>
+    	<simpleType name="EnvironmentCode">
+	       	<annotation>
+			 <documentation>Production or Test</documentation>
+	    	</annotation>
+    		<restriction base="NMTOKEN">
+			 <pattern value="(PRODUCTION|TEST)" />
+		    </restriction>
+	    </simpleType>
+        </schema>    
+    
+    
+        <schema
+                targetNamespace="http://schemas.ck.fi/xml/ns/services/CKCertificateService-v1.0"
+                xmlns="http://www.w3.org/2001/XMLSchema"
+                xmlns:v1_0="http://schemas.ck.fi/xml/ns/services/CKCertificateService-v1.0"
+                xmlns:bxd="http://bxd.fi/xmldata/"
+                elementFormDefault="qualified" attributeFormDefault="qualified">
+            <import namespace="http://bxd.fi/xmldata/" />
+            <complexType name="CertificateRequestHeader">
+                <sequence>
+                    <element name="SenderId" type="string" nillable="false"/>
+                    <element name="RequestId" type="string" nillable="false"/>
+                    <element name="Timestamp" type="dateTime" nillable="false"/>
+                </sequence>
+            </complexType>
+            <complexType name="CertificateResponseHeader">
+                <sequence>
+                    <element name="SenderId" type="string" nillable="false"/>
+                    <element name="RequestId" type="string" nillable="false"/>
+                    <element name="Timestamp" type="dateTime" nillable="false"/>
+                    <element name="ResponseCode" type="string" nillable="true"/>
+                    <element name="ResponseText" type="string" nillable="true"/>
+                </sequence>
+            </complexType>
+            <complexType name="GetCertificateRequest">
+                <sequence>
+                    <element name="RequestHeader" type="v1_0:CertificateRequestHeader" nillable="false"/>
+                    <element name="ApplicationRequest" type="base64Binary" nillable="false"/>
+                </sequence>
+            </complexType>
+            <complexType name="GetCertificateResponse">
+                <sequence>
+                    <element name="ResponseHeader" type="v1_0:CertificateResponseHeader" nillable="false"/>
+                    <element name="ApplicationResponse" type="base64Binary" nillable="false"/>
+                </sequence>
+            </complexType>
+            <complexType name="CertificateServiceFaultDetail">
+                <sequence>
+                    <element minOccurs="0" maxOccurs="1" name="category" type="string"/>
+                    <element minOccurs="0" maxOccurs="1" name="code" type="string"/>
+                </sequence>
+            </complexType>
+            <element name="getCertificatein" type="v1_0:GetCertificateRequest"/>
+            <element name="getCertificateout" type="v1_0:GetCertificateResponse"/>
+            <element name="CertificateServiceFaultElement" type="v1_0:CertificateServiceFaultDetail"/>
+        </schema>
+    </types>
+
+
+    <message name="CertificateServiceFault">
+        <part name="CertificateServiceFault" element="v1_0:CertificateServiceFaultElement"/>
+    </message>
+    <message name="getCertificateRequest">
+        <part element="v1_0:getCertificatein" name="getCertificatein"/>
+    </message>
+    <message name="getCertificateResponse">
+        <part element="v1_0:getCertificateout" name="getCertificateout"/>
+    </message>
+
+    <portType name="CKCertificateService_v1_0_PortType">
+        <operation name="getCertificate">
+            <input message="tns:getCertificateRequest" name="getCertificateRequest"/>
+            <output message="tns:getCertificateResponse" name="getCertificateResponse"/>
+            <fault message="tns:CertificateServiceFault" name="CertificateServiceFault"/>
+        </operation>
+    </portType>
+
+    <binding name="CKCertificateService_v1_0_HttpBinding" type="tns:CKCertificateService_v1_0_PortType">
+        <wsdlsoap:binding style="document" transport="http://schemas.xmlsoap.org/soap/http"/>
+        <operation name="getCertificate">
+            <wsdlsoap:operation soapAction=""/>
+            <input name="getCertificateRequest">
+                <wsdlsoap:body use="literal"/>
+            </input>
+            <output name="getCertificateResponse">
+                <wsdlsoap:body use="literal"/>
+            </output>
+            <fault name="CertificateServiceFault">
+                <wsdlsoap:fault use="literal" name="CertificateServiceFault" />
+            </fault>
+        </operation>
+    </binding>
+
+    <service name="CKCertificateService_v1_0">
+        <port binding="tns:CKCertificateService_v1_0_HttpBinding" name="SoapOverHttpPort">
+            <wsdlsoap:address location="https://popstagepft.crosskey.fi/CertificateService-v1" />
+        </port>
+    </service>
+</definitions>

@@ -23,6 +23,8 @@ require 'sepa/banks/nordea/nordea_response'
 require 'sepa/banks/nordea/soap_nordea'
 require 'sepa/banks/op/op_response'
 require 'sepa/banks/op/soap_op'
+require 'sepa/banks/pop/pop_response'
+require 'sepa/banks/pop/soap_pop'
 require 'sepa/banks/samlink/samlink_response'
 require 'sepa/banks/samlink/soap_samlink'
 require 'sepa/client'
@@ -75,6 +77,13 @@ op_root_certificate_string = File.read("#{CERTIFICATE_PATH}op_root_certificate.p
 
 # OP's root certificate as an OpenSSL::X509::Certificate
 OP_ROOT_CERTIFICATE = OpenSSL::X509::Certificate.new op_root_certificate_string
+
+pop_root_certificate_string = File.read("#{CERTIFICATE_PATH}pop_root_certificate.pem")
+pop_test_certificate_string = File.read("#{CERTIFICATE_PATH}pop_test_certificate.pem")
+
+# POP Pankki's root certificates as OpenSSL::X509::Certificate
+POP_ROOT_CERTIFICATE = OpenSSL::X509::Certificate.new pop_root_certificate_string
+POP_TEST_CERTIFICATE = OpenSSL::X509::Certificate.new pop_test_certificate_string
 
 samlink_root_certificate_string = File.read("#{CERTIFICATE_PATH}samlink_root_certificate.pem")
 samlink_test_certificate_string = File.read("#{CERTIFICATE_PATH}samlink_test_certificate.pem")
@@ -147,6 +156,12 @@ OP_PKI = 'http://mlp.op.fi/OPCertificateService'.freeze
 
 # Namespace used in OP's certificate application requests and responses
 OP_XML_DATA = 'http://op.fi/mlp/xmldata/'.freeze
+
+# Namespace used in POP Pankki's certificate requests and responses soap
+POP_PKI = 'http://schemas.ck.fi/xml/ns/services/CKCertificateService-v1.0'.freeze
+
+# Namespace used in POP Pankki's certificate application requests and responses
+POP_XML_DATA = 'http://pft.ck.fi/xmldata/'.freeze
 
 SAMLINK_PKI = 'http://mlp.op.fi/OPCertificateService'.freeze
 

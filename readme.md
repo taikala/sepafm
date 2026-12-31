@@ -7,6 +7,7 @@ Currently we have support for SEPA Web Services for
 * Nordea
 * Danske Bank
 * OP
+* POP Pankki
 * Banks supported by [Samlink](http://www.samlink.fi/ohjelmistopalvelut/)
 
 ## Installation
@@ -114,14 +115,14 @@ signing.csr
 signing.key
 ```
 
-### Downloading Nordea and OP Certificates
+### Downloading Nordea, OP and POP Pankki Certificates
 
 Define parameters hash for client
 
 ```ruby
 params = {
   pin: '1234567890',
-  bank: :nordea|:op,
+  bank: :nordea|:op|:pop,
   command: :get_certificate,
   customer_id: '11111111',
   environment: 'test',
@@ -133,6 +134,9 @@ params = {
 ```
 
 For OP, pin consists of 16 digits.
+
+For POP Pankki, pin is the 16-digit transfer key, and the CN of the CSR must be the customer id
+without leading zeros.
 
 Initialize a new instance of the client and pass the params hash
 
@@ -259,7 +263,7 @@ Not all parameters are needed in every request.
 
 Parameter | Description
 --- | ---
-bank | Bank you want to send the request to. Either `:nordea`, `:danske`, or `:op`
+bank | Bank you want to send the request to. Either `:nordea`, `:danske`, `:op`, `:pop` or `:samlink`
 customer_id | Customer id from bank.
 command | Must be one of: `:download_file_list`, `:upload_file`, `:download_file`, `:get_user_info`, `:get_certificate`, `:get_bank_certificate`, `:create_certificate`, `:get_service_certificates` or `:renew_certificate`.
 content | Content to be sent to the bank in `upload_file`.

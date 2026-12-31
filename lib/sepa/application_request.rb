@@ -87,7 +87,7 @@ module Sepa
       # Sets nodes' values for download file request
       def set_download_file_nodes
         add_node_after('FileReferences', 'TargetId', content: @target_id) if @bank == :nordea
-        add_node_after('Timestamp', 'Status', content: @status) if @status.present?
+        add_node_after('Timestamp', 'Status', content: @status) if @status.present? && @bank != :pop
         add_node_to_root 'FileType', content: @file_type if @file_type.present?
         set_node("FileReference", @file_reference)
       end
@@ -116,24 +116,30 @@ module Sepa
       # Sets nodes' contents for download file list request
       def set_download_file_list_nodes
         add_node_after('Environment', 'TargetId', content: @target_id) if @bank == :nordea
-        add_node_after('Timestamp', 'Status', content: @status) if @status.present?
+        add_node_after('Timestamp', 'Status', content: status_code) if @status.present?
         add_node_to_root 'FileType', content: @file_type if @file_type.present?
+      end
+
+      # POP Pankki calls downloaded files DLD
+      def status_code
+        @bank == :pop && @status == 'DOWNLOADED' ? 'DLD' : @status
       end
 
       # Sets nodes' contents for Nordea's and OP's get certificate request
       def set_get_certificate_nodes
-        set_node "Service", "MATU" if @bank == :op
-        set_node "TransferKey", @pin if [:op, :samlink].include?(@bank)
+        set_node "Service", "MATU" if [:op, :pop].include?(@bank)
+        set_node "TransferKey", @pin if [:op, :pop, :samlink].include?(@bank)
         set_node "HMAC", hmac(@pin, csr_to_binary(@signing_csr)) if @bank == :nordea
-        set_node "Content", format_cert_request(@signing_csr)
+        set_node "Content", cert_request_content
       end
 
       # Sets nodes' contents for renew certificate request
       def set_renew_certificate_nodes
         case @bank
-        when :nordea, :op, :samlink
+        when :nordea, :op, :pop, :samlink
           set_node "Service", "service" if @bank == :nordea
-          set_node "Content", format_cert_request(@signing_csr)
+          set_node "Service", "MATU" if @bank == :pop
+          set_node "Content", cert_request_content
         when :danske
           @environment = 'customertest' if @environment == :test
 
@@ -143,6 +149,13 @@ module Sepa
           set_node 'tns|Timestamp',            iso_time
           set_node 'tns|Environment',          @environment
         end
+      end
+
+      # POP Pankki wants the whole PEM base64 encoded, other banks only the DER inside it
+      def cert_request_content
+        return format_cert_request(@signing_csr) unless @bank == :pop
+
+        encode(OpenSSL::X509::Request.new(@signing_csr).to_pem).gsub(/\s+/, "")
       end
 
       # Sets nodes' contents for OP's get service certificates request
@@ -238,6 +251,20 @@ module Sepa
         add_value_to_signature('DigestValue', digest)
         add_value_to_signature('SignatureValue', calculate_signature(@application_request.at_css("dsig|SignedInfo", 'dsig' => 'http://www.w3.org/2000/09/xmldsig#'), digest_method: @digest_method, canonicalization_mode: canonicalization_mode))
         add_value_to_signature('X509Certificate', format_cert(@own_signing_certificate))
+        add_issuer_serial if @bank == :pop
+      end
+
+      # Identifies the signing certificate also by its issuer and serial number
+      def add_issuer_serial
+        certificate = x509_certificate(@own_signing_certificate.to_s)
+        node        = @application_request.at_css('dsig|X509Certificate', 'dsig' => DSIG)
+
+        node.add_previous_sibling(
+          '<dsig:X509IssuerSerial><dsig:X509IssuerName/><dsig:X509SerialNumber/></dsig:X509IssuerSerial>',
+        )
+
+        add_value_to_signature('X509IssuerName', certificate.issuer.to_s(OpenSSL::X509::Name::RFC2253))
+        add_value_to_signature('X509SerialNumber', certificate.serial.to_s)
       end
 
       def add_node_after(node, new_node, content:)
